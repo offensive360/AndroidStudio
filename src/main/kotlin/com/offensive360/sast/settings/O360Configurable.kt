@@ -2,11 +2,14 @@ package com.offensive360.sast.settings
 
 import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.ui.Messages
+import com.intellij.ui.DocumentAdapter
 import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBPasswordField
 import com.intellij.ui.components.JBTextField
 import com.intellij.util.ui.FormBuilder
+import com.offensive360.sast.util.ConnectionAdvice
+import com.offensive360.sast.util.TokenInfo
 import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -22,11 +25,14 @@ import javax.net.ssl.X509TrustManager
 import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JPanel
+import javax.swing.event.DocumentEvent
 
 class O360Configurable : Configurable {
 
-    private val endpointField = JBTextField()
-    private val tokenField = JBPasswordField()
+    // Fixed column counts: a long token must not stretch the form beyond the settings dialog.
+    private val endpointField = JBTextField(40)
+    private val tokenField = JBPasswordField().apply { columns = 40 }
+    private val tokenExpiryLabel = JBLabel("")
     private val allowSelfSignedCheckbox = JBCheckBox("Allow self-signed SSL certificates (for on-premise instances)")
     private val testConnectionButton = JButton("Test Connection")
 
@@ -36,12 +42,16 @@ class O360Configurable : Configurable {
 
     override fun createComponent(): JComponent {
         testConnectionButton.addActionListener { testConnection() }
+        tokenField.document.addDocumentListener(object : DocumentAdapter() {
+            override fun textChanged(e: DocumentEvent) = updateTokenExpiryLabel()
+        })
 
         panel = FormBuilder.createFormBuilder()
             .addLabeledComponent(JBLabel("Endpoint:"), endpointField, 1, false)
             .addTooltip("O360 SAST server URL (e.g. https://your-server.com:1800)")
             .addLabeledComponent(JBLabel("Access Token:"), tokenField, 1, false)
             .addTooltip("Generated from O360 dashboard \u2192 Settings \u2192 Access Tokens")
+            .addComponentToRightColumn(tokenExpiryLabel, 1)
             .addSeparator()
             .addComponent(allowSelfSignedCheckbox, 1)
             .addComponent(testConnectionButton, 1)
@@ -89,7 +99,12 @@ class O360Configurable : Configurable {
         val s = O360Settings.getInstance()
         endpointField.text = s.endpoint
         tokenField.text = s.accessToken
+        updateTokenExpiryLabel()
         allowSelfSignedCheckbox.isSelected = s.allowSelfSignedCerts
+    }
+
+    private fun updateTokenExpiryLabel() {
+        tokenExpiryLabel.text = TokenInfo.describe(String(tokenField.password).trim())
     }
 
     private fun testConnection() {
@@ -120,18 +135,18 @@ class O360Configurable : Configurable {
 
         Thread {
             try {
-                val (code, _) = doHealthCheckGet(healthUrl, token, allowSelfSigned)
+                val (code, body) = doHealthCheckGet(healthUrl, token, allowSelfSigned)
                 javax.swing.SwingUtilities.invokeLater {
                     testConnectionButton.isEnabled = true
                     testConnectionButton.text = "Test Connection"
                     if (code in 200..299) {
                         Messages.showInfoMessage(
-                            "Connection successful! Server returned HTTP $code.",
+                            ConnectionAdvice.success(token),
                             "O360 SAST: Connection Test"
                         )
                     } else {
                         Messages.showErrorDialog(
-                            "Server returned HTTP $code. Check your endpoint and token.",
+                            ConnectionAdvice.rejected(code, body, token),
                             "O360 SAST: Connection Test Failed"
                         )
                     }
@@ -140,12 +155,10 @@ class O360Configurable : Configurable {
                 javax.swing.SwingUtilities.invokeLater {
                     testConnectionButton.isEnabled = true
                     testConnectionButton.text = "Test Connection"
-                    val message = when (ex) {
-                        is SocketTimeoutException -> "Connection timed out. Check your server URL and network."
-                        is UnknownHostException -> "Cannot reach server. Check your endpoint URL."
-                        else -> "Connection failed: ${ex.message ?: "Unknown error"}"
-                    }
-                    Messages.showErrorDialog(message, "O360 SAST: Connection Test Failed")
+                    Messages.showErrorDialog(
+                        ConnectionAdvice.failure(ex, allowSelfSigned),
+                        "O360 SAST: Connection Test Failed"
+                    )
                 }
             }
         }.start()

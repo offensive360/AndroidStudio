@@ -3,6 +3,8 @@ package com.offensive360.sast.api
 import com.offensive360.sast.models.Finding
 import com.offensive360.sast.models.ScanResult
 import com.offensive360.sast.settings.O360Settings
+import com.offensive360.sast.util.ConnectionAdvice
+import com.offensive360.sast.util.TokenInfo
 import org.json.JSONObject
 import java.io.*
 import java.net.HttpURLConnection
@@ -244,6 +246,12 @@ class O360ApiClient {
         val endpoint = settings.endpoint.trimEnd('/')
         val token = settings.accessToken
 
+        // v1.1.20: an expired token is refused by the server anyway; say so before zipping and
+        // uploading, with the expiry date, instead of failing later with a bare HTTP 401.
+        if (TokenInfo.isExpired(token)) {
+            throw RuntimeException(ConnectionAdvice.rejected(401, null, token))
+        }
+
         // === v1.1.15: ALWAYS SCAN LOCAL FILES ===
         // The plugin always scans the customer's actual local source files via ExternalScan.
         // No dashboard lookup, no sourceZip download. IDE results may differ from the
@@ -417,10 +425,7 @@ class O360ApiClient {
                     "Please contact your Offensive 360 administrator to reactivate the license."
                 )
             }
-            throw RuntimeException(
-                "Access denied (HTTP $code). Your access token may be invalid or expired. " +
-                "Please contact your Offensive 360 administrator for a new token."
-            )
+            throw RuntimeException(ConnectionAdvice.rejected(code, responseBody, token))
         }
         if (code >= 500) {
             throw ServerErrorException("Server returned HTTP $code. The server may be temporarily overloaded — please try again.")

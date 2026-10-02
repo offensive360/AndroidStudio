@@ -36,7 +36,7 @@ All scan options are also accessible from the **right-click context menu** in th
 - An **API access token** (generated from the O360 dashboard)
 
 ### Installation
-1. Download **o360-sast-1.0.0.zip** from the [GitHub Releases](https://github.com/offensive360/AndroidStudio/releases/latest)
+1. Download the latest **o360-sast-&lt;version&gt;.zip** from the [GitHub Releases](https://github.com/offensive360/AndroidStudio/releases/latest)
 2. In Android Studio: **File → Settings → Plugins → ⚙ → Install Plugin from Disk...**
 3. Select the downloaded `.zip` file and restart when prompted
 
