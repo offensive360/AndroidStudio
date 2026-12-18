@@ -6,6 +6,9 @@ import com.intellij.openapi.roots.ModuleRootManager
 import com.intellij.openapi.roots.ProjectRootManager
 import com.intellij.openapi.vfs.VirtualFile
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
 
 object FileCollector {
 
@@ -68,14 +71,14 @@ object FileCollector {
         val files = mutableListOf<File>()
         val contentRoots = ProjectRootManager.getInstance(project).contentRoots
         if (contentRoots.isNotEmpty()) {
-            contentRoots.forEach { root -> collectFrom(root, files) }
+            contentRoots.forEach { root -> files.addAll(collectFolder(root)) }
         } else {
             // Fallback: use project base path for non-Java/non-Android projects
             val basePath = project.basePath
             if (basePath != null) {
                 val baseDir = com.intellij.openapi.vfs.LocalFileSystem.getInstance().findFileByPath(basePath)
                 if (baseDir != null) {
-                    collectFrom(baseDir, files)
+                    files.addAll(collectFolder(baseDir))
                 }
             }
         }
@@ -86,29 +89,53 @@ object FileCollector {
     fun collectModuleFiles(module: Module): List<File> {
         val files = mutableListOf<File>()
         ModuleRootManager.getInstance(module).contentRoots.forEach { root ->
-            collectFrom(root, files)
+            files.addAll(collectFolder(root))
         }
         checkFileCount(files)
         return files
     }
 
     fun collectSingleFile(virtualFile: VirtualFile): List<File> {
+        // A symbolic link is not followed, so it is not sent.
+        if (isLink(virtualFile)) return emptyList()
         val file = File(virtualFile.path)
         return if (file.exists() && isScannable(virtualFile.name)) listOf(file) else emptyList()
     }
 
-    private fun collectFrom(vf: VirtualFile, out: MutableList<File>) {
+    /**
+     * Files of one folder that is being scanned (a content root). Symbolic links are not
+     * followed: a link to a file or to a directory is left out, and a directory is entered only
+     * when it really lies inside the folder, so a scan never sends content from outside it.
+     */
+    internal fun collectFolder(root: VirtualFile): List<File> {
+        val files = mutableListOf<File>()
+        // The folder itself may be opened through a link: resolve it once and compare against that.
+        val realRoot = try { Paths.get(root.path).toRealPath() } catch (_: Exception) { return files }
+        collectFrom(root, realRoot, files)
+        return files
+    }
+
+    private fun collectFrom(vf: VirtualFile, realRoot: Path, out: MutableList<File>) {
         if (vf.isDirectory) {
             // Case-insensitive directory skip (Backup1 == backup1 == BACKUP1).
             // Also matches backup<N> via isExcludedFolder pattern.
             if (isExcludedFolder(vf.name)) return
-            vf.children.forEach { collectFrom(it, out) }
+            if (!isInside(vf, realRoot)) return
+            vf.children.forEach { child -> if (!isLink(child)) collectFrom(child, realRoot, out) }
         } else {
             if (isScannable(vf)) {
                 out.add(File(vf.path))
             }
         }
     }
+
+    /** True for a symbolic link, to a file or to a directory. A path that cannot be checked counts as one. */
+    private fun isLink(vf: VirtualFile): Boolean =
+        try { Files.isSymbolicLink(Paths.get(vf.path)) } catch (_: Exception) { true }
+
+    /** True if the real location of the directory is inside the folder being scanned. */
+    private fun isInside(dir: VirtualFile, realRoot: Path): Boolean =
+        try { Paths.get(dir.path).toRealPath().startsWith(realRoot) } catch (_: Exception) { false }
 
     /**
      * Blacklist-based scan check (matches VS plugin behaviour):

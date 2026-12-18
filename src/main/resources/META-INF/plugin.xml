@@ -19,6 +19,10 @@
     ]]></description>
 
     <change-notes><![CDATA[
+        <b>1.1.21</b>
+        <ul>
+            <li>Symbolic links are no longer followed when a project, module or file is packed for scanning. A link to a file or to a folder is left out, and only files that really lie inside the scanned folder are sent. Before, a link was packed with the content it pointed to, also when that content was outside the project.</li>
+        </ul>
         <b>1.1.20</b>
         <ul>
             <li>Access token problems are now explained: the plugin shows when your token expires, tells you when it has expired or was revoked, and how to generate a new one.</li>

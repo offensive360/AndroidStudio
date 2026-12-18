@@ -10,6 +10,7 @@ import java.io.*
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.nio.file.Files
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.UUID
@@ -555,7 +556,7 @@ class O360ApiClient {
         }
     }
 
-    private fun createZip(files: List<File>, projectName: String): File {
+    internal fun createZip(files: List<File>, projectName: String): File {
         val maxFileSize = 50L * 1024 * 1024 // 50 MB per file — skip larger files
         val zipFile = File(System.getProperty("java.io.tmpdir"), "o360_scan_${UUID.randomUUID()}.zip")
         // Find common parent directory for relative paths
@@ -564,6 +565,8 @@ class O360ApiClient {
         var skippedCount = 0
         ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
             for (file in files) {
+                // A symbolic link is never packed: what it points to may be outside the project.
+                if (Files.isSymbolicLink(file.toPath())) continue
                 if (!file.exists() || !file.isFile) continue
                 if (file.length() > maxFileSize) {
                     skippedCount++
